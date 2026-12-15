@@ -8,7 +8,7 @@ on:
         required: false
         default: ''
       push_to_registry:
-        description: 'Publish tested images (explicit approval required)'
+        description: 'Publish tested images'
         type: boolean
         default: false
       existing_versions_only:
@@ -262,61 +262,3 @@ jobs:
           ACTUAL_ID=$(docker image inspect --format '{{.Id}}' uoohyo/ccstudio-ide:latest)
           [ "$EXPECTED_ID" = "$ACTUAL_ID" ]
           echo "latest_source=$SOURCE_REF image_id=$EXPECTED_ID" >> "$GITHUB_STEP_SUMMARY"
-
-  handle-failure:
-    needs: [detect-versions, build, tag-latest]
-    runs-on: ubuntu-latest
-    # Only run on the first attempt — re-runs inherit attempt 1's failure state,
-    # causing failure() to evaluate true even when re-run jobs all succeed.
-    if: failure() && !cancelled() && github.run_attempt == 1
-    permissions:
-      issues: write
-    steps:
-      - name: Mark building issue as failed
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            // Find open issues with "building" label
-            const issues = await github.rest.issues.listForRepo({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              state: 'open',
-              labels: 'building'
-            });
-
-            if (issues.data.length === 0) {
-              console.log('No building issues found');
-              return;
-            }
-
-            // Process each building issue
-            for (const issue of issues.data) {
-              console.log(`Marking issue #${issue.number} as failed`);
-
-              // Add failure comment
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issue.number,
-                body: `❌ **Build failed**\n\nSome versions failed to build. Please check the [workflow run](https://github.com/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}) for details.\n\nThis issue will remain open for investigation.`
-              });
-
-              // Add "failed" label
-              await github.rest.issues.addLabels({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issue.number,
-                labels: ['failed']
-              });
-
-              // Remove "building" label
-              await github.rest.issues.removeLabel({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issue.number,
-                name: 'building'
-              });
-
-              console.log(`Issue #${issue.number} marked as failed`);
-            }

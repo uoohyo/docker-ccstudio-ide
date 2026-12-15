@@ -4,7 +4,7 @@
 
 Each version is built and tested independently. Its matrix job publishes the same local image only after its own tests pass. Publication records the image ID, repository digest, and source revision, and verifies a digest-qualified pull. Failed versions remain failed; they do not suppress successful siblings. `latest` requires at least one verified publication receipt and a complete, valid registry lookup. Merely discovered versions never become `latest` candidates.
 
-Image build/publication runs only through explicit dispatch; publication defaults to false. Automatic version discovery may request a build-only diagnostic, never a publication. Use `push_to_registry=false` for a selected-version diagnostic build. This still downloads and installs vendor software; it is **not** an offline or license-free test. Local unit tests and the Validate release reliability workflow use fixtures and do not perform vendor installations or publish images.
+Automatic version discovery dispatches a build with publication enabled for missing downloadable versions. Each image is published only after its own tests pass. Manual dispatch still defaults to publication disabled. Use `push_to_registry=false` for a selected-version diagnostic build. This still downloads and installs vendor software; it is **not** an offline or license-free test. Local unit tests and the Validate release reliability workflow use fixtures and do not perform vendor installations or publish images.
 
 ## Existing version updates
 
@@ -18,7 +18,7 @@ Before overwriting an existing image, the publication script records its previou
 
 - Run a selected vendor version with publication disabled after confirming installer rights and runner prerequisites.
 - Exercise both a successful and failed version to verify independent matrix results.
-- After separately approved publication, inspect the recorded source revision and digest and verify downstream Action/sample Debug and Release builds.
+- After publication, inspect the recorded source revision and digest and verify downstream Action/sample Debug and Release builds.
 - Keep unresolved vendor access, credentials, license permissions, and policy choices explicit. A passing fixture test does not establish a successful vendor installation or deployment.
 
 ## Container restart contract
