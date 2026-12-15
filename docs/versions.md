@@ -2,12 +2,13 @@
 
 This page lists all available Code Composer Studio (CCS) versions and their Docker image availability.
 
-**Last updated:** 2026-10-24 20:50:12 UTC
+**Last updated:** 2026-12-15 08:39:08 UTC
 
 <!-- VERSION_TABLE_START -->
 
 | Version | Status | TI Download | Docker Pull |
 |---------|--------|-------------|-------------|
+| `21.1.0.00012` | ![not built](https://img.shields.io/badge/not%20built-orange?style=flat-square) | [Download](https://www.ti.com/tool/download/CCSTUDIO/21.1.0) | - |
 | `21.0.1.00010` | ![available](https://img.shields.io/badge/available-2496ED?style=flat-square&logo=docker&logoColor=white) | [Download](https://www.ti.com/tool/download/CCSTUDIO/21.0.1) | [`docker pull uoohyo/ccstudio-ide:21.0.1.00010`](https://hub.docker.com/r/uoohyo/ccstudio-ide/tags?name=21.0.1.00010) |
 | `21.0.0.00014` | ![available](https://img.shields.io/badge/available-2496ED?style=flat-square&logo=docker&logoColor=white) | [Download](https://www.ti.com/tool/download/CCSTUDIO/21.0.0) | [`docker pull uoohyo/ccstudio-ide:21.0.0.00014`](https://hub.docker.com/r/uoohyo/ccstudio-ide/tags?name=21.0.0.00014) |
 | `20.5.1.00012` | ![available](https://img.shields.io/badge/available-2496ED?style=flat-square&logo=docker&logoColor=white) | [Download](https://www.ti.com/tool/download/CCSTUDIO/20.5.1) | [`docker pull uoohyo/ccstudio-ide:20.5.1.00012`](https://hub.docker.com/r/uoohyo/ccstudio-ide/tags?name=20.5.1.00012) |
