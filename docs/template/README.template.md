@@ -110,6 +110,18 @@ Build a project:
 
 For more commands, see the [CCS command-line documentation](https://software-dl.ti.com/ccs/esd/documents/users_guide_ccs_20.0.0/ccs_project-command-line.html).
 
+## Automatic release propagation
+
+New downloadable versions are built and tested before automatic publication. A failed installer download or smoke test prevents that version from being published. Existing image tags require an explicit selected rebuild (`force_rebuild` or `existing_versions_only`); discovery does not overwrite them.
+
+After discovery or a build finishes, registry verification updates this README and `docs/versions.md`, including versions that are discovered but not published. The same generated README is published to [Docker Hub](https://hub.docker.com/r/uoohyo/ccstudio-ide). `available` means the version exists in the registry; it does not mean downstream sample verification passed.
+
+The documentation workflow dispatches [action-ccstudio-ide](https://github.com/uoohyo/action-ccstudio-ide), which reconciles full-version tags, Releases and aliases, then dispatches [action-ccstudio-ide-sample](https://github.com/uoohyo/action-ccstudio-ide-sample). The sample repository prepares missing version workflows, runs Debug and Release for each changed Action/image/sample revision, and updates its result table when a test finishes. Repeated notifications reuse the existing validation run. Failed validation is retried explicitly from its run page; it is never converted to success by a documentation update.
+
+Required repository secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` with Docker Hub description-write access, and `PAT_TOKEN` with Contents write access to the downstream Action repository. The Action repository needs `PAT_TOKEN` for its sample repository; sample workflow publication additionally requires Workflows write access. Missing credentials fail the affected synchronization stage. Daily documentation reconciliation and the existing downstream schedules provide recovery after a missed event; manual workflow dispatch retries immediately.
+
+Image publication, Docker Hub description update, Action release and sample verification are separate outcomes. Follow the linked run in each repository instead of treating one upstream green check as end-to-end completion. Publication receipts retain source revisions and image digests. [Release verification](docs/release-verification.md) describes selected rebuilds and rollback evidence.
+
 ## License
 
 [MIT License](./LICENSE)

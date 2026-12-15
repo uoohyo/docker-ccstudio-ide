@@ -2,9 +2,22 @@ name: Update Versions Documentation
 
 on:
   workflow_run:
-    workflows: ["Build All CCS Versions"]
+    workflows: ["Build All CCS Versions", "Check for New CCS Version"]
     types: [completed]
   workflow_dispatch:
+  schedule:
+    - cron: "43 5 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "README.md"
+      - "docs/template/**"
+      - ".github/scripts/version-issues.cjs"
+      - ".github/workflows/update-versions-doc.yml"
+
+concurrency:
+  group: version-documentation
+  cancel-in-progress: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -12,7 +25,10 @@ env:
 jobs:
   update-versions:
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    if: >-
+      ${{ github.event_name != 'workflow_run' ||
+          (github.event.workflow_run.head_branch == 'main' &&
+           github.event.workflow_run.head_repository.full_name == github.repository) }}
     permissions:
       contents: write
       issues: write
@@ -21,6 +37,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          ref: main
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -44,31 +61,31 @@ jobs:
         run: |
           echo "Fetching versions from Docker Hub..."
 
-          ALL_TAGS=""
-          PAGE=1
-
-          while true; do
-            RESPONSE=$(curl -s "https://hub.docker.com/v2/repositories/uoohyo/ccstudio-ide/tags?page=${PAGE}&page_size=100")
-            TAGS=$(echo "$RESPONSE" | jq -r '.results[].name' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?$' || echo "")
-
-            if [ -z "$TAGS" ]; then
-              break
+          set -euo pipefail
+          TAGS_FILE=$(mktemp)
+          trap 'rm -f "$TAGS_FILE"' EXIT
+          NEXT_URL="https://hub.docker.com/v2/repositories/uoohyo/ccstudio-ide/tags?page_size=100"
+          SEEN_URLS=""
+          while [ -n "$NEXT_URL" ]; do
+            case "$NEXT_URL" in
+              https://hub.docker.com/v2/repositories/uoohyo/ccstudio-ide/tags?*) ;;
+              *) echo "::error::Unexpected registry pagination URL"; exit 1 ;;
+            esac
+            if printf '%s\n' "$SEEN_URLS" | grep -Fxq "$NEXT_URL"; then
+              echo "::error::Repeated registry pagination URL"; exit 1
             fi
-
-            ALL_TAGS="${ALL_TAGS}${TAGS}"$'\n'
-
-            NEXT=$(echo "$RESPONSE" | jq -r '.next')
-            if [ "$NEXT" = "null" ]; then
-              break
-            fi
-
-            PAGE=$((PAGE + 1))
+            SEEN_URLS="${SEEN_URLS}"$'\n'"${NEXT_URL}"
+            RESPONSE=$(curl -fsSL --retry 3 --retry-delay 2 "$NEXT_URL")
+            printf '%s' "$RESPONSE" | jq -e '
+              (.results | type == "array") and
+              all(.results[]; .name | type == "string") and
+              has("next") and (.next == null or (.next | type == "string" and length > 0))' > /dev/null
+            printf '%s' "$RESPONSE" | jq -r '.results[].name' >> "$TAGS_FILE"
+            NEXT_URL=$(printf '%s' "$RESPONSE" | jq -r '.next // empty')
           done
-
-          TAGS_JSON=$(echo "$ALL_TAGS" | grep -v '^$' | jq -R . | jq -s . || echo '[]')
-          DELIMITER=$(openssl rand -hex 8)
-          { echo "tags<<${DELIMITER}"; echo "${TAGS_JSON}"; echo "${DELIMITER}"; } >> $GITHUB_OUTPUT
-          echo "Docker Hub tags: $(echo "$TAGS_JSON" | jq '. | length')"
+          TAGS_JSON=$(sort -u "$TAGS_FILE" | jq -R -s -c 'split("\n") | map(select(test("^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$")))')
+          echo "tags=${TAGS_JSON}" >> "$GITHUB_OUTPUT"
+          echo "Docker Hub tags: $(printf '%s' "$TAGS_JSON" | jq 'length')"
 
       - name: Generate version tables
         env:
@@ -199,58 +216,49 @@ jobs:
             echo "No changes to commit"
           else
             git commit -m "📝 auto-update README and versions documentation [skip ci]"
-            git push
+            git pull --rebase origin main
+            git push origin HEAD:main
             echo "Documentation updated successfully"
           fi
 
-      - name: Close building issue
-        if: success()
+
+      - name: Reconcile version issues with registry availability
         uses: actions/github-script@v7
+        env:
+          PUBLISHED_VERSIONS: ${{ steps.fetch-versions.outputs.tags }}
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const issues = await github.rest.issues.listForRepo({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              state: 'open',
-              labels: 'building'
+            await require('./.github/scripts/version-issues.cjs').reconcile({
+              github, context, tags: JSON.parse(process.env.PUBLISHED_VERSIONS)
             });
 
-            if (issues.data.length === 0) {
-              console.log('No building issues found');
-              return;
-            }
+  update-docker-hub:
+    needs: update-versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - name: Publish Docker Hub README
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: uoohyo/ccstudio-ide
+          enable-url-completion: true
 
-            for (const issue of issues.data) {
-              console.log(`Processing issue #${issue.number}`);
-
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issue.number,
-                body: `✅ **Build completed successfully!**\n\nAll versions have been built and pushed to Docker Hub.\n\n- 📦 [Docker Hub Repository](https://hub.docker.com/r/uoohyo/ccstudio-ide/tags)\n- 📋 [Version Documentation](https://github.com/${context.repo.owner}/${context.repo.repo}/blob/main/docs/versions.md)\n- 📝 README has been updated with the latest versions\n\nThis issue is now closed automatically.`
-              });
-
-              await github.rest.issues.addLabels({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issue.number,
-                labels: ['completed']
-              });
-
-              await github.rest.issues.removeLabel({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issue.number,
-                name: 'building'
-              });
-
-              await github.rest.issues.update({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: issue.number,
-                state: 'closed'
-              });
-
-              console.log(`Issue #${issue.number} closed successfully`);
-            }
+  notify-action:
+    needs: update-versions
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Request Action reconciliation
+        env:
+          GH_TOKEN: ${{ secrets.PAT_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN" || { echo '::error::PAT_TOKEN needs Contents write access to the downstream Action repository'; exit 1; }
+          gh api --method POST repos/uoohyo/action-ccstudio-ide/dispatches \
+            -f event_type=new-ccs-version
+          echo 'Action reconciliation requested; Action release and sample verification are pending.' >> "$GITHUB_STEP_SUMMARY"

@@ -10,6 +10,10 @@ on:
     - cron: '13 0 * * 0'
   workflow_dispatch:
 
+concurrency:
+  group: version-discovery
+  cancel-in-progress: false
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -17,6 +21,7 @@ jobs:
   check-new-version:
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       issues: write
       actions: write
     steps:
@@ -62,7 +67,7 @@ jobs:
         run: |
           echo "Fetching all versions from TI website..."
           ALL_VERSIONS=$(bash .github/scripts/parse-versions.sh)
-          LATEST_VERSION=$(echo "$ALL_VERSIONS" | jq -r '.[0].version')
+          LATEST_VERSION=$(echo "$ALL_VERSIONS" | jq -r 'sort_by(.version | split(".") | map(tonumber)) | .[-1].version')
 
           DELIMITER=$(openssl rand -hex 8)
           { echo "versions<<${DELIMITER}"; echo "${ALL_VERSIONS}"; echo "${DELIMITER}"; } >> $GITHUB_OUTPUT
@@ -117,6 +122,18 @@ jobs:
             echo "$MISSING" | jq -r '.[].version'
           fi
 
+      - name: Create issue for new versions
+        if: github.event_name != 'push' && steps.missing-versions.outputs.count > 0
+        uses: actions/github-script@v7
+        env:
+          MISSING_VERSIONS: ${{ steps.missing-versions.outputs.missing }}
+        with:
+          script: |
+            await require('./.github/scripts/version-issues.cjs').discover({
+              github, context, product: 'CCS',
+              versions: JSON.parse(process.env.MISSING_VERSIONS).map(item => item.version)
+            });
+
       - name: Trigger build for missing versions
         if: github.event_name != 'push' && steps.missing-versions.outputs.count > 0
         uses: actions/github-script@v7
@@ -136,35 +153,11 @@ jobs:
               ref: 'main',
               inputs: {
                 versions: JSON.stringify(missingVersions),
-                push_to_registry: 'false'
+                push_to_registry: 'true'
               }
             });
 
             console.log(`Build triggered successfully`);
-
-      - name: Create issue for new versions
-        if: github.event_name != 'push' && steps.missing-versions.outputs.count > 0
-        id: create-issue
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const missingVersions = ${{ steps.missing-versions.outputs.missing }};
-            const latestVersion = '${{ steps.ti-versions.outputs.latest }}';
-            const count = missingVersions.length;
-
-            const versionList = missingVersions.map(v => `- ${v.version}`).join('\n');
-
-            const issue = await github.rest.issues.create({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              title: `New CCS versions detected: ${count} version(s)`,
-              body: `**${count} new CCS version(s)** have been detected and are being built automatically.\n\n## Missing versions:\n${versionList}\n\n## Latest version:\n**${latestVersion}**\n\n## Status:\n🔨 Building...\n\n## Links:\n- [TI Download Page](https://www.ti.com/tool/download/CCSTUDIO)\n- [Build Workflow](https://github.com/${context.repo.owner}/${context.repo.repo}/actions/workflows/build-all-versions.yml)\n\nThis issue was created automatically by the weekly version check workflow.`,
-              labels: ['automation', 'new-version', 'building']
-            });
-
-            console.log(`Issue created: #${issue.data.number}`);
-            return issue.data.number;
 
       - name: No new versions
         if: steps.missing-versions.outputs.count == 0

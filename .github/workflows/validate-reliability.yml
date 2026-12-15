@@ -27,3 +27,6 @@ jobs:
           find .github/scripts -name '*.sh' -print0 | xargs -0 -r -n1 bash -n
       - name: Run offline regression tests
         run: python3 -m unittest discover -s tests -v
+
+      - name: Test version issue lifecycle
+        run: node --test tests/test_version_issues.cjs
