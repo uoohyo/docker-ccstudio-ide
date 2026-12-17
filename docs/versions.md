@@ -2,7 +2,7 @@
 
 This page lists all available Code Composer Studio (CCS) versions and their Docker image availability.
 
-**Last updated:** 2026-12-16 16:19:53 UTC
+**Last updated:** 2026-12-17 11:55:34 UTC
 
 <!-- VERSION_TABLE_START -->
 
